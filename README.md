@@ -6,34 +6,27 @@ Personal OpenCode image for sandboxed project-mounted web-based instances
 
 ## Getting Started
 
-Not yet written.
+You just need to deploy the published image. The recommended way to do this is via Dockhand.
 
-## Why?
+### Configuration
 
-OpenCode is a great tool but the defaults are not very secure for the paranoid (like me). I want
-the harness to be able to run whatever it wants but access only project files, and have no access to
-privileged information.
+- Configure the `docker-compose.yml`'s bind mounts to match the projects you want to mount.
+- Mount a read-only subset of your skills and OpenCode configuration to the container.
+  - Do the same for any other configuration you want to mount.
+  - Special case: mount `~/.config/shell/software` as in
+    [my dotfiles repo](https://github.com/paced/dotfiles) to install these dependencies before
+    OpenCode's daemon runs: `apt`, `proto` (by `moonrepo`), `uv`, and `pnpm`.
 
-I doubt this is the only implementation of this on the internet. I encourage you to fork or just
-take the files for yourself and ask your agent to adapt to your needs.
+## Explanation
 
-## How does it work?
+### So, how about privileged work that can't be done in containers?
 
-The main output is a Docker image published at this repo and a rolling `latest` and `v<major>` tag
-starting from `v2`. This repo defines a Debian base image with OpenCode plus default tooling.
+`codar` automatically installs a skill that creates a handoff artefact/text that you can give to a
+host agent (a non-`codar` OpenCode instance or Zed agent) that _can_ perform the privileged work.
 
-Tooling is defined as a list of packages to install with `apt`, `proto` (by `moonrepo`), `uv`, and
-`pnpm`. `codar` will install them all first before OpenCode's daemon runs. It reads these from your
-dotfiles: `codar` takes a read-only volume of some of your dotfiles, overwrites them in the
-container on run, and then installs packages from `.config/shell/software/` (see my
-[dotfiles](https://github.com/paced/dotfiles) for how this needs to look).
-
-As a result, each time you recreate `codar`, when OpenCode is available from it, it will be fully
-synced and up to date with all your configurations!
-
-Additionally, this repo introduces the idea of an optional "bridge" between the `codar` container
-and the devbox/host's OpenCode; the only difference is that bridge commands and the bridge
-agents themselves need far more permissions and cannot run autonomously.
+A Zed agent is preferable; it already has great defaults, is fast, and you'd rarely need to work
+with it versus justifying setting up OpenCode on the host. If you don't use Zed, try the built-in
+agent for your editor for just this purpose.
 
 ### What is the versioning scheme?
 
@@ -43,15 +36,10 @@ deterministically, and Renovate does the bumps to OpenCode tooling.
 
 ### What limitations are there?
 
-- Git commits cannot be signed, and pushing is not possible without calling the bridge.
-  - If you need to push and sign/change the author of commits made by the agent, call the bridge
-    to do this. However, it might be best whenever possible to do commits on the host yourself.
+- Git commits cannot be signed, and pushing is not possible.
+  - If you need to push and sign/change the author of commits made by the agent, you'll need to do
+    a handover to the host agent.
 - There is no Docker; instead a rootless Podman and a `cockpit-podman` default deployment.
-- Parity is marginally more difficult between your app/services.
-  - Recommendation is: connect to IDE on devbox and run/debug there too. Let agent access the
-    running service if necessary via the LAN, but it can run its own containerised version of the
-    service if needed.
-- The terminal in OpenCode becomes far less useful.
 
 ### Deployments
 
