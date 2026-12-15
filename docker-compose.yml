@@ -1,0 +1,31 @@
+services:
+  codar:
+    image: ghcr.io/paced/codar:latest
+    restart: unless-stopped
+    environment:
+      # Must match your devbox user:
+      PUID: "${PUID:-1000}"
+      PGID: "${PGID:-1000}"
+
+      # Used for deployment hostnames.
+      HOSTNAME: "${DEVBOX_HOSTNAME:-devbox}"
+      USERNAME: "${DEVBOX_USERNAME:-user}"
+    ports:
+      - "4096:4096" # OpenCode
+      - "80:80"     # Caddy (HTTP)
+      - "443:443"   # Caddy (HTTPS)
+    volumes:
+      # Mount your projects.
+      - ${HOME}/projects:/home/codar/projects
+
+      # Mount a read-only subset of OpenCode configuration and skills.
+      #
+      # Do not mount over /home/codar/.config/opencode/skills wholesale, otherwise the bundled
+      # sandbox handover skill will be hidden.
+      - ${HOME}/.config/opencode/opencode.jsonc:/home/codar/.config/opencode/opencode.jsonc:ro
+      - ${HOME}/.config/opencode/AGENTS.md:/home/codar/.config/opencode/AGENTS.md:ro
+      - ${HOME}/.agents/skills/lookup:/home/codar/.config/opencode/skills/lookup:ro
+
+      # Toolchains and user-space packages installed before OpenCode starts.
+      - ${HOME}/.proto/.prototools:/home/codar/.proto/.prototools:ro
+      - ${HOME}/.config/shell/software:/home/codar/.config/shell/software:ro
