@@ -29,7 +29,7 @@
   ],
   "packageRules": [
     {
-      "groupName": "opencode cli",
+      "groupName": "task: opencode cli",
       "matchDatasources": [
         "npm"
       ],
@@ -38,7 +38,9 @@
       ],
       "schedule": [
         "at any time"
-      ]
+      ],
+      "automerge": true,
+      "automergeType": "branch"
     },
     {
       "groupName": "chore: dev dependencies safe update",
