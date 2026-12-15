@@ -1,7 +1,5 @@
 # codar
 
-> Note: As of writing, the README.md/spec isn't true, and this tool isn't ready.
-
 Personal OpenCode image for sandboxed project-mounted web-based instances
 
 ## Getting Started
@@ -11,11 +9,15 @@ You just need to deploy the published image. The recommended way to do this is v
 ### Configuration
 
 - Configure the `docker-compose.yml`'s bind mounts to match the projects you want to mount.
+- Set `PUID` and `PGID` to your devbox UID/GID (both default to `1000`). The container starts as
+  root to install dependencies, then drops to this user before running OpenCode, so files written
+  in bind mounts remain owned by your devbox user.
 - Mount a read-only subset of your skills and OpenCode configuration to the container.
   - Do the same for any other configuration you want to mount.
-  - Special case: mount `~/.config/shell/software` as in
+  - Special case: mount `~/.proto/.prototools` read-only at `/home/codar/.proto/.prototools` and
+    `~/.config/shell/software` at `/home/codar/.config/shell/software` as in
     [my dotfiles repo](https://github.com/paced/dotfiles) to install these dependencies before
-    OpenCode's daemon runs: `apt`, `proto` (by `moonrepo`), `uv`, and `pnpm`.
+    OpenCode's daemon runs: `apt`, `proto` (by `moonrepo`), `go`, `uv`, and `pnpm`.
 
 ## Explanation
 
