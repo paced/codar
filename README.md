@@ -2,46 +2,56 @@
 
 Personal OpenCode image for sandboxed project-mounted web-based instances
 
-## Getting Started
+## Why do you even need this?
 
-You just need to deploy the published image. The recommended way to do this is via Dockhand.
+AI agents generally can be trusted with most tasks but the worst things it can do are pretty bad
+and should be avoided.
 
-### Configuration
+- It should not be able to read your environment variables that might contain secrets, or likewise
+  anything on file that contains secrets.
+- It should not be able to permanently alter the host operating system.
+  - Thereofre, it should not be able to access the root Docker socket.
+- It shouldn't be able to associate different personas together into a single identity.
+  - Therefore, you should be able to spin up one of these for each "profile" you want to keep
+    separate.
+- It should not be able to push as you, or indeed do any kind of Git action with the remote.
 
-- Configure the `docker-compose.yml`'s bind mounts to match the projects you want to mount.
-- Set `PUID` and `PGID` to your devbox UID/GID (both default to `1000`). The container starts as
-  root to install dependencies, then drops to this user before running OpenCode, so files written
-  in bind mounts remain owned by your devbox user.
-- Mount a read-only subset of your skills and OpenCode configuration to the container.
-  - Do the same for any other configuration you want to mount.
-  - Special case: mount `~/.proto/.prototools` read-only at `/home/codar/.proto/.prototools` and
-    `~/.config/shell/software` at `/home/codar/.config/shell/software` as in
-    [my dotfiles repo](https://github.com/paced/dotfiles) to install these dependencies before
-    OpenCode's daemon runs: `apt`, `proto` (by `moonrepo`), `go`, `uv`, and `pnpm`.
+### Aren't those limitations really annoying?
 
-## Explanation
+We must remain diligent and responsible as software engineers, even when building throwaway projects
+that do not need as much scrutiny as our larger ones.
 
-### So, how about privileged work that can't be done in containers?
+The biggest loss of capability is the ability to commit, push, and generally work with Git given
+remotes. When you need an AI to help with this, just use a devbox AI agent through Zed to do what
+you wanted to do instead, approving all of its requests as-needed.
 
-`codar` automatically installs a skill that creates a handoff artefact/text that you can give to a
-host agent (a non-`codar` OpenCode instance or Zed agent) that _can_ perform the privileged work.
+Codar also exposes an ability to perform ephemeral deployments over your LAN with `caddy` and
+`podman`, managed by `cockpit-podman`. More on this [below in Deployments](#Deployments).
 
-A Zed agent is preferable; it already has great defaults, is fast, and you'd rarely need to work
-with it versus justifying setting up OpenCode on the host. If you don't use Zed, try the built-in
-agent for your editor for just this purpose.
+## How does this work?
 
-### What is the versioning scheme?
+> These are instructions to the AI agent when building this repo.
 
-We start from OpenCode `v2.x.x` as `v0.1.0` and follow SemVer normally. Updates to OpenCode are
-always a minor update. Agents in CI perform rolling updates based on GitHub Actions
-deterministically, and Renovate does the bumps to OpenCode tooling.
+- Start with a working Debian container with `projects` mounted along with a root CA and a
+  [`dotfiles`](https://github.com/paced/dotfiles) `.dotconfig.yaml`/
+- Install backports to ensure openssh-server can support post-quantum SSHkeys (10.6p2).
 
-### What limitations are there?
+```sh
+echo "deb http://deb.debian.org/debian trixie-backports main" | \
+    sudo tee /etc/apt/sources.list.d/backports.list
+sudo apt update
+sudo apt install -ty trixie-backports openssh-server openssh-client
+```
 
-- Git commits cannot be signed, and pushing is not possible.
-  - If you need to push and sign/change the author of commits made by the agent, you'll need to do
-    a handover to the host agent.
-- There is no Docker; instead a rootless Podman and a `cockpit-podman` default deployment.
+- Modify how to SSH in - no root, no passworded SSH, SSH through port 5022.
+- Install unattended-upgrades.
+- Install `podman`, `cockpit-podman`, and `caddy`.
+  - LAN `codar.lan` should go to the cockpit-podman instance.
+  - `*.codar.lan` is already set up.
+- Run the usual install instructions for the base `dotfiles` given the `.dotconfig.yaml` provided
+  as mounted.
+- Install and start OpenCode's daemon now that the config and skills are probably there.
+- This whole thing gets uploaded to Forgejo Packages.
 
 ### Deployments
 
@@ -58,19 +68,19 @@ and they're created on-the-fly rather than prepared beforehand.
 These deployments take the format:
 
 ```txt
-https://<random-alphanum-7ch-string>.<repo-slug>.<devbox-hostname>-<user-first-4-chrs>.dev.lan
+https://<repo-slug>-<random-alphanum-7ch-string>-<codar-hostname>.codar.lan
 ```
 
 For me, that might be:
 
 ```txt
-https://asdf123.go-project.devbocks-pace.dev.lan
+https://go-project-asdf123-devbocks.codar.lan
 ```
 
 By default, we serve a web UI for observing containers in `codar` using `cockpit-podman`:
 
 ```txt
-https://cockpit-podman-<devbox-hostname>-<user-first-4-chrs>.dev.lan
+https://cockpit-podman-<codar-hostname>.codar.lan
 ```
 
 `codar` can't figure out the hostname nor username so you need to specify them via `HOSTNAME` and
