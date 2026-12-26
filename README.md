@@ -49,9 +49,11 @@ sudo apt install -ty trixie-backports openssh-server openssh-client
   - LAN `codar.lan` should go to the cockpit-podman instance.
   - `*.codar.lan` is already set up.
 - Run the usual install instructions for the base `dotfiles` given the `.dotconfig.yaml` provided
-  as mounted.
+  as mounted. This might require some special tuning for Proto.
 - Install and start OpenCode's daemon now that the config and skills are probably there.
 - This whole thing gets uploaded to Forgejo Packages.
+
+This may be incomplete, but for now, it works.
 
 ### Deployments
 
