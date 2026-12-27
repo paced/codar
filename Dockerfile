@@ -101,11 +101,22 @@ RUN groupadd --gid 1000 codar \
     && chmod 600 /home/codar/.ssh/authorized_keys \
     && setcap cap_net_bind_service=+ep /usr/bin/caddy
 
-RUN curl -fsSL https://moonrepo.dev/install/proto.sh | bash -s -- --yes --no-modify-profile
-RUN curl -fsSL https://opencode.ai/v2/install \
-    | bash -s -- --version "${OPENCODE_VERSION}" --no-modify-path \
+# Install scripts are downloaded to files rather than piped into bash so a failed fetch reports the
+# curl error instead of being masked by the pipe, and retried since the CDNs intermittently 503.
+
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+    https://moonrepo.dev/install/proto.sh -o /tmp/proto.sh \
+    && bash /tmp/proto.sh --yes --no-modify-profile \
+    && rm /tmp/proto.sh
+RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
+    https://opencode.ai/v2/install -o /tmp/opencode-install.sh \
+    && for attempt in 1 2 3; do \
+    if bash /tmp/opencode-install.sh --version "${OPENCODE_VERSION}" --no-modify-path; then break; fi; \
+    if [ "${attempt}" = 3 ]; then exit 1; fi; \
+    sleep 5; \
+    done \
     && install -m755 /home/codar/.opencode/bin/opencode /usr/local/bin/opencode \
-    && rm -rf /home/codar/.opencode
+    && rm -rf /home/codar/.opencode /tmp/opencode-install.sh
 
 # Prezto and the base dotfiles are installed here; the entrypoint links them and clones any bespoke
 # repositories configured by the mounted .dotconfig.yaml.
