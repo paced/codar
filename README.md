@@ -26,7 +26,7 @@ remotes. When you need an AI to help with this, just use a devbox AI agent throu
 you wanted to do instead, approving all of its requests as-needed.
 
 Codar also exposes an ability to perform ephemeral deployments over your LAN with `caddy` and
-`podman`, managed by `cockpit-podman`. More on this [below in Deployments](#Deployments).
+`podman`, managed by `cockpit-podman`. More on this [below in Deployments](#deployments).
 
 ## How does this work?
 

@@ -3,8 +3,12 @@ set -euo pipefail
 
 export HOME="${HOME:-/home/codar}"
 export PROTO_HOME="${PROTO_HOME:-$HOME/.proto}"
+export PROTO_CONFIG_MODE="${PROTO_CONFIG_MODE:-global}"
+export PNPM_HOME="${PNPM_HOME:-$HOME/.local/share/pnpm}"
 export GOPATH="${GOPATH:-$HOME/.go}"
-export PATH="$HOME/.opencode/bin:$PROTO_HOME/bin:$PROTO_HOME/shims:$HOME/.local/share/pnpm/bin:$HOME/.local/bin:$GOPATH/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.opencode/bin:$PROTO_HOME/shims:$PROTO_HOME/bin"\
+":$PNPM_HOME/bin:$HOME/.local/bin:$HOME/.bin"\
+":$GOPATH/bin:/usr/local/bin:$PATH"
 
 software_dir="${CODAR_SOFTWARE_DIR:-$HOME/.config/shell/software}"
 
@@ -13,7 +17,7 @@ warn() { printf 'codar: warning: %s\n' "$*" >&2; }
 
 if command -v proto >/dev/null 2>&1 && [ -f "$PROTO_HOME/.prototools" ]; then
     log "installing proto toolchains from $PROTO_HOME/.prototools"
-    if ! proto install --config-mode global --yes; then
+    if ! (cd "$HOME" && proto install --config-mode global --yes); then
         warn "proto install failed; continuing"
     fi
 fi

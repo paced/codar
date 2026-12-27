@@ -3,12 +3,17 @@ set -euo pipefail
 
 export HOME="${HOME:-/home/codar}"
 export PROTO_HOME="${PROTO_HOME:-$HOME/.proto}"
+export PROTO_CONFIG_MODE="${PROTO_CONFIG_MODE:-global}"
 export GOPATH="${GOPATH:-$HOME/.go}"
 export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-$HOME/.run}"
-export PATH="$HOME/.opencode/bin:$PROTO_HOME/bin:$PROTO_HOME/shims:$HOME/.local/share/pnpm/bin:$HOME/.local/bin:$GOPATH/bin:/usr/local/bin:$PATH"
+export PATH="$HOME/.opencode/bin:$PROTO_HOME/shims:$PROTO_HOME/bin"
+export PATH="$PATH:$HOME/.local/share/pnpm/bin:$HOME/.local/bin"
+export PATH="$PATH:$HOME/.bin:$GOPATH/bin"
+export PATH="$PATH:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 
 puid="${PUID:-1000}"
 pgid="${PGID:-1000}"
+state_dir="$HOME/.local/state/codar"
 
 log() { printf 'codar: %s\n' "$*" >&2; }
 warn() { printf 'codar: warning: %s\n' "$*" >&2; }
@@ -20,7 +25,7 @@ fi
 
 if ! id -u codar >/dev/null 2>&1; then
     groupadd --gid "$pgid" codar || warn "failed to create codar group"
-    useradd --uid "$puid" --gid "$pgid" --home-dir "$HOME" --shell /bin/bash codar \
+    useradd --uid "$puid" --gid "$pgid" --home-dir "$HOME" --shell /bin/zsh codar \
         || warn "failed to create codar user"
 else
     if [ "$(id -g codar)" != "$pgid" ]; then
@@ -31,22 +36,42 @@ else
     fi
 fi
 
-mkdir -p "$HOME/.local/state/codar" "$HOME/.local/bin" "$HOME/.local/share" \
-    "$HOME/.cache" "$HOME/.config" "$XDG_RUNTIME_DIR"
-chmod 700 "$XDG_RUNTIME_DIR"
+mkdir -p "$state_dir" "$HOME/.local/bin" "$HOME/.local/share" \
+    "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$HOME/.ssh" "$XDG_RUNTIME_DIR"
+chmod 700 "$XDG_RUNTIME_DIR" "$HOME/.ssh"
+chmod 600 "$HOME/.ssh/authorized_keys" 2>/dev/null || true
 
-if [ -x /usr/local/bin/codar-install-software ]; then
-    if ! /usr/local/bin/codar-install-software; then
-        warn "dependency installation failed; continuing"
+# Trust the mounted root CA (if it is non-empty) for tools that make outbound HTTPS requests.
+
+root_ca=/usr/local/share/codar/root-ca.crt
+if [ -s "$root_ca" ]; then
+    log "installing mounted root CA"
+    cert_count="$(grep -c -- '-----BEGIN CERTIFICATE-----' "$root_ca" || true)"
+    if [ "$cert_count" -gt 1 ]; then
+        # A complete CA bundle (for example the host's ca-certificates.crt): replace the system
+        # bundle with it so the container trusts exactly what the host trusts.
+
+        install -m 644 "$root_ca" /etc/ssl/certs/ca-certificates.crt
+    elif [ "$cert_count" -eq 1 ]; then
+        rm -f /usr/local/share/ca-certificates/codar-root-ca-*.crt
+        cp "$root_ca" /usr/local/share/ca-certificates/codar-root-ca.crt
+        update-ca-certificates >/dev/null || warn "update-ca-certificates failed"
+    else
+        warn "mounted root CA does not contain any certificates"
     fi
 fi
 
-chown "$puid:$pgid" "$HOME" "$HOME/.local" "$HOME/.cache" "$HOME/.config" 2>/dev/null || true
+chown "$puid:$pgid" "$HOME" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/bin" \
+    "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$state_dir" \
+    "$HOME/.dotfiles" "$HOME/.zprezto" "$XDG_RUNTIME_DIR" 2>/dev/null || true
 chown -R "$puid:$pgid" \
     "$HOME/.proto" \
     "$HOME/.go" \
     "$HOME/.local" \
     "$HOME/.cache" \
+    "$HOME/.dotfiles" \
+    "$HOME/.zprezto" \
+    "$HOME/.config/shell" \
     "$XDG_RUNTIME_DIR" \
     2>/dev/null || true
 
@@ -57,6 +82,84 @@ as_user() {
 export USER=codar
 export LOGNAME=codar
 
+# Feed the mounted .dotconfig.yaml to the base dotfiles and run its standard link step.
+
+if [ -s "$HOME/.dotconfig.yaml" ]; then
+    cp --no-preserve=mode "$HOME/.dotconfig.yaml" "$HOME/.dotfiles/.dotconfig.yaml"
+    chown "$puid:$pgid" "$HOME/.dotfiles/.dotconfig.yaml"
+elif [ -s "$HOME/.dotfiles/.dotconfig.yaml" ]; then
+    chown "$puid:$pgid" "$HOME/.dotfiles/.dotconfig.yaml" 2>/dev/null || true
+fi
+
+if [ ! -d "$HOME/.dotfiles/.git" ]; then
+    log "cloning dotfiles"
+    as_user env GIT_TERMINAL_PROMPT=0 git clone https://github.com/paced/dotfiles.git "$HOME/.dotfiles" \
+        >>"$state_dir/dotfiles.log" 2>&1 || warn "failed to clone dotfiles"
+fi
+
+if [ -x "$HOME/.dotfiles/meta/scripts/link.sh" ]; then
+    log "linking dotfiles"
+    if ! as_user env \
+        GIT_TERMINAL_PROMPT=0 \
+        GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new" \
+        timeout 120 "$HOME/.dotfiles/meta/scripts/link.sh" \
+        >>"$state_dir/dotfiles.log" 2>&1; then
+        warn "dotfiles link failed; see $state_dir/dotfiles.log"
+    fi
+fi
+
+# Proto shims must precede bin for version detection, even after dotfiles' env.sh runs.
+
+mkdir -p "$HOME/.config/shell"
+if [ ! -e "$HOME/.config/shell/env.local.sh" ]; then
+    cat >"$HOME/.config/shell/env.local.sh" <<'EOF'
+# codar: keep Proto shims ahead of direct bins for runtime version detection.
+export PROTO_CONFIG_MODE="${PROTO_CONFIG_MODE:-global}"
+case ":$PATH:" in
+    *":$PROTO_HOME/shims:$PROTO_HOME/bin:"*) ;;
+    *)
+        PATH="$(printf '%s' "$PATH" |
+            awk -v RS=: -v ORS=: -v s="$PROTO_HOME/shims" -v b="$PROTO_HOME/bin" \
+                '$0 != s && $0 != b && $0 != "" { print }')"
+        PATH="$PROTO_HOME/shims:$PROTO_HOME/bin:${PATH%:}"
+        export PATH
+        ;;
+esac
+EOF
+    chown "$puid:$pgid" "$HOME/.config/shell/env.local.sh"
+fi
+
+if [ -x /usr/local/bin/codar-install-software ]; then
+    log "installing software"
+    if ! /usr/local/bin/codar-install-software; then
+        warn "dependency installation failed; continuing"
+    fi
+fi
+
+chown -R "$puid:$pgid" \
+    "$HOME/.proto" \
+    "$HOME/.go" \
+    "$HOME/.local" \
+    "$HOME/.cache" \
+    "$HOME/.bin" \
+    2>/dev/null || true
+chown "$puid:$pgid" "$HOME" "$HOME/.config" "$HOME/.config/caddy" \
+    "$HOME/.config/shell" "$HOME/.config/shell/env.local.sh" "$state_dir" 2>/dev/null || true
+
+# SSH server: port 5022, key-only, non-root logins only.
+
+install -d -m 755 /run/sshd
+ssh-keygen -A >/dev/null 2>&1 || true
+if /usr/sbin/sshd -t >>"$state_dir/ssh.log" 2>&1; then
+    /usr/sbin/sshd -D -e >>"$state_dir/ssh.log" 2>&1 &
+else
+    warn "sshd configuration is invalid; see $state_dir/ssh.log"
+fi
+
+if command -v cron >/dev/null 2>&1; then
+    cron >>"$state_dir/cron.log" 2>&1 || warn "failed to start cron"
+fi
+
 if command -v podman >/dev/null 2>&1; then
     mkdir -p "$XDG_RUNTIME_DIR/podman"
     chown -R "$puid:$pgid" "$XDG_RUNTIME_DIR" 2>/dev/null || true
@@ -64,30 +167,40 @@ if command -v podman >/dev/null 2>&1; then
 fi
 
 if [ -x /usr/lib/cockpit/cockpit-ws ] && [ -x /usr/bin/cockpit-bridge ]; then
-    as_user /bin/sh -c 'exec /usr/lib/cockpit/cockpit-ws --address 127.0.0.1 --port 9090 --local-session /usr/bin/cockpit-bridge >"$HOME/.local/state/codar/cockpit.log" 2>&1' &
+    as_user /bin/sh -c 'exec /usr/lib/cockpit/cockpit-ws --for-tls-proxy --address 127.0.0.1 --port 9090 --local-session /usr/bin/cockpit-bridge >"$HOME/.local/state/codar/cockpit.log" 2>&1' &
 fi
 
 if command -v caddy >/dev/null 2>&1; then
-    caddyfile="$HOME/.config/caddy/Caddyfile"
-    if [ -n "${HOSTNAME:-}" ] && [ -n "${USERNAME:-}" ]; then
+    if [ -z "${HOSTNAME:-}" ]; then
+        warn "HOSTNAME must be set to configure Caddy"
+    else
+        if [ -z "${USERNAME:-}" ]; then
+            warn "USERNAME should be set alongside HOSTNAME"
+        fi
+        caddyfile="$HOME/.config/caddy/Caddyfile"
         if [ ! -f "$caddyfile" ]; then
-            mkdir -p "$(dirname "$caddyfile")"
-            domain="${HOSTNAME}-${USERNAME:0:4}.dev.lan"
             cat >"$caddyfile" <<EOF
 {
-    admin off
+    admin 127.0.0.1:2019
+    local_certs
 }
 
-cockpit-podman-${domain} {
-    tls internal
+codar.lan {
     reverse_proxy 127.0.0.1:9090
 }
+
+cockpit-podman-${HOSTNAME}.codar.lan {
+    reverse_proxy 127.0.0.1:9090
+}
+
+*.codar.lan {
+    respond "codar: no deployment for {http.request.host}" 404
+}
 EOF
-            chown "$puid:$pgid" "$(dirname "$caddyfile")" "$caddyfile" 2>/dev/null || true
+            caddy fmt --overwrite "$caddyfile" >/dev/null 2>&1 || true
+            chown "$puid:$pgid" "$HOME/.config/caddy" "$caddyfile" 2>/dev/null || true
         fi
         as_user /bin/sh -c 'exec caddy run --config "$HOME/.config/caddy/Caddyfile" --adapter caddyfile >"$HOME/.local/state/codar/caddy.log" 2>&1' &
-    else
-        warn "HOSTNAME and USERNAME must be set to configure Caddy"
     fi
 fi
 
