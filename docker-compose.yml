@@ -25,13 +25,12 @@ services:
       - ${HOME}/.dotfiles/.dotconfig.yaml:/home/codar/.dotconfig.yaml:ro
       - ${ROOT_CA:-/etc/ssl/certs/ca-certificates.crt}:/usr/local/share/codar/root-ca.crt:ro
 
+      # Useful for private dotfiles cloned on the host and referenced by absolute path in
+      # .dotconfig.yaml, without putting Git credentials in the container.
+      # - /path/to/dotfiles-repos:/home/codar/dotfiles-repos:ro
+
       # Log in over SSH on port 5022 with this key.
       - ${HOME}/.ssh/authorized_keys:/home/codar/.ssh/authorized_keys:ro
-
-      # Mount a read-only subset of OpenCode configuration and skills.
-      - ${HOME}/.config/opencode/opencode.jsonc:/home/codar/.config/opencode/opencode.jsonc:ro
-      - ${HOME}/.config/opencode/AGENTS.md:/home/codar/.config/opencode/AGENTS.md:ro
-      - ${HOME}/.agents/skills/lookup:/home/codar/.config/opencode/skills/lookup:ro
 
       # Persistent deployments: Podman images/containers/volumes, Caddy routes and TLS state, and
       # deployment/generated files. These survive codar restarts and recreation.

@@ -7,6 +7,21 @@ Personal OpenCode image for sandboxed project-mounted web-based instances
 Copy the `docker-compose.yml`, edit it, and deploy it. I recommend `/srv/codar`, and copying the
 block for every instance of it you need.
 
+OpenCode configuration, agents, and skills are installed by the dotfiles linking step inside the
+container, driven by the mounted `.dotconfig.yaml`. Public repositories can be listed there
+directly. Private repositories should be cloned on the host where credentials are available and
+mounted read-only into the container, then referenced by absolute path in `.dotconfig.yaml`:
+
+```yaml
+repos:
+  - https://github.com/paced/agents.git
+  - /home/codar/dotfiles-repos/paced-devbox
+```
+
+For example, mount the host-cloned repositories with
+`- /path/to/dotfiles-repos:/home/codar/dotfiles-repos:ro`. Absolute directory paths are linked
+directly and never cloned or fetched, so no SSH keys or Git credentials are needed inside codar.
+
 ## Why do you even need this?
 
 AI agents generally can be trusted with most tasks but the worst things it can do are pretty bad
