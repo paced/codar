@@ -104,11 +104,37 @@ elif [ -s "$HOME/.dotfiles/.dotconfig.yaml" ]; then
     chown "$puid:$pgid" "$HOME/.dotfiles/.dotconfig.yaml" 2>/dev/null || true
 fi
 
+update_dotfiles_repo() {
+    local dir="$1"
+
+    [ -d "$dir/.git" ] || return 0
+    [ -w "$dir" ] || return 0
+
+    if ! as_user env GIT_TERMINAL_PROMPT=0 \
+        GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new" \
+        git -C "$dir" fetch --prune origin >>"$state_dir/dotfiles.log" 2>&1; then
+        return 0
+    fi
+
+    if as_user git -C "$dir" rev-parse --verify --quiet HEAD >/dev/null 2>&1; then
+        as_user env GIT_TERMINAL_PROMPT=0 \
+            GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new" \
+            git -C "$dir" pull --ff-only >>"$state_dir/dotfiles.log" 2>&1 || true
+    fi
+}
+
 if [ ! -d "$HOME/.dotfiles/.git" ]; then
     log "cloning dotfiles"
     as_user env GIT_TERMINAL_PROMPT=0 git clone https://github.com/paced/dotfiles.git "$HOME/.dotfiles" \
         >>"$state_dir/dotfiles.log" 2>&1 || warn "failed to clone dotfiles"
+else
+    update_dotfiles_repo "$HOME/.dotfiles"
 fi
+
+for repo in "$HOME"/dotfiles-repos/*; do
+    [ -d "$repo" ] || continue
+    update_dotfiles_repo "$repo"
+done
 
 if [ -x "$HOME/.dotfiles/meta/scripts/link.sh" ]; then
     log "linking dotfiles"
