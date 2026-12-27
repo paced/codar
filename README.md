@@ -2,6 +2,11 @@
 
 Personal OpenCode image for sandboxed project-mounted web-based instances
 
+## Getting Started
+
+Copy the `docker-compose.yml`, edit it, and deploy it. I recommend `/srv/codar`, and copying the
+block for every instance of it you need.
+
 ## Why do you even need this?
 
 AI agents generally can be trusted with most tasks but the worst things it can do are pretty bad

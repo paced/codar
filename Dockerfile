@@ -115,6 +115,7 @@ RUN git clone --depth 1 https://github.com/sorin-ionescu/prezto.git /home/codar/
 
 COPY scripts/install-software.sh /usr/local/bin/codar-install-software
 COPY scripts/entrypoint.sh /usr/local/bin/codar-entrypoint
+COPY skills/codar /home/codar/.config/opencode/skills/codar
 
 RUN chmod 755 /usr/local/bin/codar-install-software /usr/local/bin/codar-entrypoint \
     && chown -R codar:codar /home/codar
