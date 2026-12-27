@@ -11,7 +11,6 @@ services:
 
       # Used for deployment hostnames.
       HOSTNAME: "${DEVBOX_HOSTNAME:-devbox}"
-      USERNAME: "${DEVBOX_USERNAME:-user}"
     ports:
       - "4096:4096" # OpenCode
       - "${SSH_PORT:-5022}:5022" # SSH

@@ -234,9 +234,6 @@ if command -v caddy >/dev/null 2>&1; then
     if [ -z "${HOSTNAME:-}" ]; then
         warn "HOSTNAME must be set to configure Caddy"
     else
-        if [ -z "${USERNAME:-}" ]; then
-            warn "USERNAME should be set alongside HOSTNAME"
-        fi
         caddyfile="$HOME/.config/caddy/Caddyfile"
         if [ ! -f "$caddyfile" ]; then
             cat >"$caddyfile" <<EOF
