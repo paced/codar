@@ -32,3 +32,14 @@ services:
       - ${HOME}/.config/opencode/opencode.jsonc:/home/codar/.config/opencode/opencode.jsonc:ro
       - ${HOME}/.config/opencode/AGENTS.md:/home/codar/.config/opencode/AGENTS.md:ro
       - ${HOME}/.agents/skills/lookup:/home/codar/.config/opencode/skills/lookup:ro
+
+      # Persistent deployments: Podman images/containers/volumes, Caddy routes and TLS state, and
+      # deployment/generated files. These survive codar restarts and recreation.
+      - ${HOME}/.local/share/codar/podman:/home/codar/.local/share/containers
+      - ${HOME}/.local/share/codar/caddy/config:/home/codar/.config/caddy
+      - ${HOME}/.local/share/codar/caddy/data:/home/codar/.local/share/caddy
+      - ${HOME}/.local/share/codar/deployments:/home/codar/deployments
+
+      # Optional extra host mounts, e.g. for generated files. You can also put these in a
+      # docker-compose.override.yml instead.
+      # - ${HOME}/generated:/home/codar/generated:ro

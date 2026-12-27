@@ -91,6 +91,8 @@ RUN groupadd --gid 1000 codar \
     && install -d -o codar -g codar /home/codar/.local/state/codar \
     && install -d -o codar -g codar /home/codar/.config/opencode/skills \
     && install -d -o codar -g codar /home/codar/.config/caddy \
+    && install -d -o codar -g codar /home/codar/.local/share/caddy \
+    && install -d -o codar -g codar /home/codar/deployments \
     && install -d /usr/local/share/codar \
     && echo 'PROTO_CONFIG_MODE=global' >> /etc/environment \
     && touch /usr/local/share/codar/root-ca.crt \

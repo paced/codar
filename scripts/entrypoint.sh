@@ -18,6 +18,17 @@ state_dir="$HOME/.local/state/codar"
 log() { printf 'codar: %s\n' "$*" >&2; }
 warn() { printf 'codar: warning: %s\n' "$*" >&2; }
 
+# Recursively chown a directory to PUID/PGID, skipping rootless Podman storage.
+#
+# Podman storage contains files owned by subordinate UIDs; chowning it would break container state.
+chown_recursive() {
+    local dir="$1"
+    [ -d "$dir" ] || return 0
+    find "$dir" \
+        \( -path "$HOME/.local/share/containers" -o -path "$HOME/.cache/containers" \) -prune -o \
+        -exec chown "$puid:$pgid" {} + 2>/dev/null || true
+}
+
 if [ "$(id -u)" -ne 0 ]; then
     warn "entrypoint is not running as root; skipping privilege drop"
     exec "$@"
@@ -37,6 +48,7 @@ else
 fi
 
 mkdir -p "$state_dir" "$HOME/.local/bin" "$HOME/.local/share" \
+    "$HOME/.local/share/caddy" "$HOME/.local/share/containers" "$HOME/deployments" \
     "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$HOME/.ssh" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR" "$HOME/.ssh"
 chmod 600 "$HOME/.ssh/authorized_keys" 2>/dev/null || true
@@ -62,13 +74,14 @@ if [ -s "$root_ca" ]; then
 fi
 
 chown "$puid:$pgid" "$HOME" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/bin" \
+    "$HOME/.local/share/containers" "$HOME/deployments" \
     "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$state_dir" \
     "$HOME/.dotfiles" "$HOME/.zprezto" "$XDG_RUNTIME_DIR" 2>/dev/null || true
+chown_recursive "$HOME/.local"
+chown_recursive "$HOME/.cache"
 chown -R "$puid:$pgid" \
     "$HOME/.proto" \
     "$HOME/.go" \
-    "$HOME/.local" \
-    "$HOME/.cache" \
     "$HOME/.dotfiles" \
     "$HOME/.zprezto" \
     "$HOME/.config/shell" \
@@ -139,11 +152,11 @@ fi
 chown -R "$puid:$pgid" \
     "$HOME/.proto" \
     "$HOME/.go" \
-    "$HOME/.local" \
-    "$HOME/.cache" \
     "$HOME/.bin" \
     2>/dev/null || true
-chown "$puid:$pgid" "$HOME" "$HOME/.config" "$HOME/.config/caddy" \
+chown_recursive "$HOME/.local"
+chown_recursive "$HOME/.cache"
+chown "$puid:$pgid" "$HOME" "$HOME/deployments" "$HOME/.config" "$HOME/.config/caddy" \
     "$HOME/.config/shell" "$HOME/.config/shell/env.local.sh" "$state_dir" 2>/dev/null || true
 
 # SSH server: port 5022, key-only, non-root logins only.
@@ -164,6 +177,27 @@ if command -v podman >/dev/null 2>&1; then
     mkdir -p "$XDG_RUNTIME_DIR/podman"
     chown -R "$puid:$pgid" "$XDG_RUNTIME_DIR" 2>/dev/null || true
     as_user /bin/sh -c 'exec podman system service --time=0 "unix://$XDG_RUNTIME_DIR/podman/podman.sock" >"$HOME/.local/state/codar/podman.log" 2>&1' &
+
+    (
+        socket="$XDG_RUNTIME_DIR/podman/podman.sock"
+        for _ in $(seq 1 50); do
+            [ -S "$socket" ] && break
+            sleep 0.1
+        done
+        if [ ! -S "$socket" ]; then
+            warn "podman service socket did not become ready; deployment containers will not be started"
+        fi
+        containers="$(as_user podman ps --all --format '{{.Names}}' 2>>"$state_dir/podman.log" || true)"
+        if [ -n "$containers" ]; then
+            log "starting deployment containers"
+            while IFS= read -r name; do
+                [ -n "$name" ] || continue
+                if ! as_user podman start "$name" >>"$state_dir/podman.log" 2>&1; then
+                    warn "failed to start deployment container '$name'"
+                fi
+            done <<<"$containers"
+        fi
+    ) &
 fi
 
 if [ -x /usr/lib/cockpit/cockpit-ws ] && [ -x /usr/bin/cockpit-bridge ]; then
