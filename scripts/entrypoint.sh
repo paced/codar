@@ -49,7 +49,7 @@ fi
 
 mkdir -p "$state_dir" "$HOME/.local/bin" "$HOME/.local/share" \
     "$HOME/.local/share/caddy" "$HOME/.local/share/containers" "$HOME/deployments" \
-    "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$HOME/.ssh" "$XDG_RUNTIME_DIR"
+    "$HOME/projects" "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$HOME/.ssh" "$XDG_RUNTIME_DIR"
 chmod 700 "$XDG_RUNTIME_DIR" "$HOME/.ssh"
 chmod 600 "$HOME/.ssh/authorized_keys" 2>/dev/null || true
 
@@ -74,7 +74,7 @@ if [ -s "$root_ca" ]; then
 fi
 
 chown "$puid:$pgid" "$HOME" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/bin" \
-    "$HOME/.local/share/containers" "$HOME/deployments" \
+    "$HOME/.local/share/containers" "$HOME/deployments" "$HOME/projects" \
     "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$state_dir" \
     "$HOME/.dotfiles" "$HOME/.zprezto" "$XDG_RUNTIME_DIR" 2>/dev/null || true
 chown_recursive "$HOME/.local"
