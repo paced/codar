@@ -165,14 +165,15 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     /usr/local/bin/codar-install-software --apt-only
 
 RUN --mount=type=cache,target=/home/codar/.proto/cache,uid=1000,gid=1000 \
-    --mount=type=cache,target=/home/codar/.proto/temp,uid=1000,gid=1000 \
     --mount=type=cache,target=/home/codar/.go/pkg/mod,uid=1000,gid=1000 \
     --mount=type=cache,target=/home/codar/.cache/go-build,uid=1000,gid=1000 \
-    --mount=type=cache,target=/home/codar/.local/share/pnpm/store,uid=1000,gid=1000 \
     --mount=type=cache,target=/home/codar/.cache/uv,uid=1000,gid=1000 \
     setpriv --reuid=1000 --regid=1000 --clear-groups \
     env HOME=/home/codar USER=codar LOGNAME=codar \
-    /usr/local/bin/codar-install-software --user-only
+    UV_LINK_MODE=copy \
+    npm_config_package_import_method=copy \
+    /usr/local/bin/codar-install-software --user-only \
+    && rm -rf /home/codar/.proto/temp
 
 FROM profile-tools AS profile-config
 
