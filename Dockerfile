@@ -1,4 +1,4 @@
-FROM debian:trixie-slim
+FROM debian:trixie-slim AS base
 
 ARG OPENCODE_VERSION=2.4.5
 
@@ -17,8 +17,11 @@ ENV PATH="${PATH}:/home/codar/.bin:${GOPATH}/bin:/usr/local/bin:/usr/sbin:/usr/b
 
 # Debian backports ships openssh 10.6p2, which supports post-quantum SSH keys.
 
-RUN echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/backports.list \
-    && apt-get update \
+RUN echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sources.list.d/backports.list
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    apt-get update \
     && apt-get install -y --no-install-recommends \
     bash \
     ca-certificates \
@@ -49,8 +52,7 @@ RUN echo "deb http://deb.debian.org/debian trixie-backports main" > /etc/apt/sou
     zsh \
     && apt-get install -y --no-install-recommends -t trixie-backports \
     openssh-server \
-    openssh-client \
-    && rm -rf /var/lib/apt/lists/*
+    openssh-client
 
 RUN sed -i 's/^# *en_US.UTF-8 UTF-8/en_US.UTF-8 UTF-8/' /etc/locale.gen \
     && locale-gen \
@@ -89,10 +91,15 @@ RUN groupadd --gid 1000 codar \
     && install -d -o codar -g codar -m 700 /home/codar/.ssh \
     && install -d -o codar -g codar /home/codar/.local/bin \
     && install -d -o codar -g codar /home/codar/.local/state/codar \
+    && install -d -o codar -g codar /home/codar/.local/share/pnpm/store \
+    && install -d -o codar -g codar /home/codar/.cache/uv \
+    && install -d -o codar -g codar /home/codar/.go/pkg/mod \
     && install -d -o codar -g codar /home/codar/.config/opencode/skills \
+    && install -d -o codar -g codar /home/codar/.config/shell \
     && install -d -o codar -g codar /home/codar/.config/caddy \
     && install -d -o codar -g codar /home/codar/.local/share/caddy \
     && install -d -o codar -g codar /home/codar/deployments \
+    && install -d -o codar -g codar /home/codar/projects \
     && install -d /usr/local/share/codar \
     && echo 'PROTO_CONFIG_MODE=global' >> /etc/environment \
     && touch /usr/local/share/codar/root-ca.crt \
@@ -119,16 +126,19 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
     && rm -rf /home/codar/.opencode /tmp/opencode-install.sh
 
 # Prezto and the base dotfiles are installed here; the entrypoint links them and clones any bespoke
-# repositories configured by the mounted .dotconfig.yaml.
+# repositories configured by the mounted .dotconfig.yaml for the generic runtime image.
 
 RUN git clone --depth 1 https://github.com/sorin-ionescu/prezto.git /home/codar/.zprezto \
     && git clone https://github.com/paced/dotfiles.git /home/codar/.dotfiles
 
 COPY scripts/install-software.sh /usr/local/bin/codar-install-software
+COPY scripts/profile-merge-software.sh /usr/local/bin/codar-merge-software
 COPY scripts/entrypoint.sh /usr/local/bin/codar-entrypoint
 COPY skills/codar /home/codar/.config/opencode/skills/codar
 
-RUN chmod 755 /usr/local/bin/codar-install-software /usr/local/bin/codar-entrypoint \
+RUN chmod 755 /usr/local/bin/codar-install-software \
+    /usr/local/bin/codar-merge-software \
+    /usr/local/bin/codar-entrypoint \
     && chown -R codar:codar /home/codar
 
 WORKDIR /home/codar
@@ -138,3 +148,60 @@ EXPOSE 4096 5022 80 443
 ENTRYPOINT ["/usr/local/bin/codar-entrypoint"]
 
 CMD ["opencode", "serve", "--hostname", "0.0.0.0", "--port", "4096"]
+
+FROM base AS profile-tools
+
+ARG PROFILE=unknown
+
+COPY --from=profile-tools-input --chown=codar:codar / /tmp/profile-tools/
+
+RUN setpriv --reuid=1000 --regid=1000 --clear-groups \
+    env HOME=/home/codar USER=codar LOGNAME=codar \
+    /usr/local/bin/codar-merge-software /tmp/profile-tools \
+    && rm -rf /tmp/profile-tools
+
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
+    /usr/local/bin/codar-install-software --apt-only
+
+RUN --mount=type=cache,target=/home/codar/.proto/cache,uid=1000,gid=1000 \
+    --mount=type=cache,target=/home/codar/.proto/temp,uid=1000,gid=1000 \
+    --mount=type=cache,target=/home/codar/.go/pkg/mod,uid=1000,gid=1000 \
+    --mount=type=cache,target=/home/codar/.cache/go-build,uid=1000,gid=1000 \
+    --mount=type=cache,target=/home/codar/.local/share/pnpm/store,uid=1000,gid=1000 \
+    --mount=type=cache,target=/home/codar/.cache/uv,uid=1000,gid=1000 \
+    setpriv --reuid=1000 --regid=1000 --clear-groups \
+    env HOME=/home/codar USER=codar LOGNAME=codar \
+    /usr/local/bin/codar-install-software --user-only
+
+FROM profile-tools AS profile-config
+
+ARG PROFILE=unknown
+ARG PROFILE_REVISION=unknown
+
+COPY --from=profile-config-input --chown=codar:codar / /tmp/profile-config/
+
+RUN install -o codar -g codar -m 644 \
+    /tmp/profile-config/.dotconfig.yaml /home/codar/.dotfiles/.dotconfig.yaml \
+    && rm -rf /home/codar/dotfiles-repos \
+    && install -d -o codar -g codar /home/codar/dotfiles-repos \
+    && if [ -d /tmp/profile-config/repos ]; then \
+    cp -a /tmp/profile-config/repos/. /home/codar/dotfiles-repos/; \
+    fi \
+    && chown -R codar:codar /home/codar/dotfiles-repos \
+    && rm -rf /tmp/profile-config \
+    && setpriv --reuid=1000 --regid=1000 --clear-groups \
+    env HOME=/home/codar USER=codar LOGNAME=codar \
+    GIT_TERMINAL_PROMPT=0 \
+    GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" \
+    /home/codar/.dotfiles/meta/scripts/link.sh \
+    && printf 'profile=%s\nrevision=%s\nuid=%s\ngid=%s\n' \
+    "$PROFILE" "$PROFILE_REVISION" "$(id -u codar)" "$(id -g codar)" \
+    > /usr/local/share/codar/baked
+
+LABEL org.paced.codar.profile="${PROFILE}" \
+    org.paced.codar.revision="${PROFILE_REVISION}"
+
+FROM base AS runtime
+
+LABEL org.paced.codar.variant="runtime"

@@ -14,9 +14,24 @@ export PATH="$PATH:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
 puid="${PUID:-1000}"
 pgid="${PGID:-1000}"
 state_dir="$HOME/.local/state/codar"
+profile_marker=/usr/local/share/codar/baked
 
 log() { printf 'codar: %s\n' "$*" >&2; }
 warn() { printf 'codar: warning: %s\n' "$*" >&2; }
+
+baked=0
+baked_uid=
+baked_gid=
+if [ -r "$profile_marker" ]; then
+    baked=1
+    baked_uid="$(sed -n 's/^uid=//p' "$profile_marker" | head -n 1)"
+    baked_gid="$(sed -n 's/^gid=//p' "$profile_marker" | head -n 1)"
+fi
+
+baked_matches=0
+if [ "$baked" -eq 1 ] && [ "$baked_uid" = "$puid" ] && [ "$baked_gid" = "$pgid" ]; then
+    baked_matches=1
+fi
 
 # Recursively chown a directory to PUID/PGID, skipping rootless Podman storage.
 #
@@ -76,17 +91,24 @@ fi
 chown "$puid:$pgid" "$HOME" "$HOME/.local" "$HOME/.local/share" "$HOME/.local/bin" \
     "$HOME/.local/share/containers" "$HOME/deployments" "$HOME/projects" \
     "$HOME/.cache" "$HOME/.config" "$HOME/.config/caddy" "$state_dir" \
-    "$HOME/.dotfiles" "$HOME/.zprezto" "$XDG_RUNTIME_DIR" 2>/dev/null || true
-chown_recursive "$HOME/.local"
-chown_recursive "$HOME/.cache"
-chown -R "$puid:$pgid" \
-    "$HOME/.proto" \
-    "$HOME/.go" \
-    "$HOME/.dotfiles" \
-    "$HOME/.zprezto" \
-    "$HOME/.config/shell" \
-    "$XDG_RUNTIME_DIR" \
+    "$HOME/.dotfiles" "$HOME/.zprezto" "$HOME/dotfiles-repos" "$XDG_RUNTIME_DIR" \
     2>/dev/null || true
+
+if [ "$baked_matches" -eq 0 ]; then
+    chown_recursive "$HOME/.local"
+    chown_recursive "$HOME/.cache"
+    chown -R "$puid:$pgid" \
+        "$HOME/.proto" \
+        "$HOME/.go" \
+        "$HOME/.dotfiles" \
+        "$HOME/.zprezto" \
+        "$HOME/.config/shell" \
+        "$HOME/.config/opencode" \
+        "$HOME/.agents" \
+        "$HOME/dotfiles-repos" \
+        "$XDG_RUNTIME_DIR" \
+        2>/dev/null || true
+fi
 
 as_user() {
     setpriv --reuid="$puid" --regid="$pgid" --clear-groups -- "$@"
@@ -94,15 +116,6 @@ as_user() {
 
 export USER=codar
 export LOGNAME=codar
-
-# Feed the mounted .dotconfig.yaml to the base dotfiles and run its standard link step.
-
-if [ -s "$HOME/.dotconfig.yaml" ]; then
-    cp --no-preserve=mode "$HOME/.dotconfig.yaml" "$HOME/.dotfiles/.dotconfig.yaml"
-    chown "$puid:$pgid" "$HOME/.dotfiles/.dotconfig.yaml"
-elif [ -s "$HOME/.dotfiles/.dotconfig.yaml" ]; then
-    chown "$puid:$pgid" "$HOME/.dotfiles/.dotconfig.yaml" 2>/dev/null || true
-fi
 
 update_dotfiles_repo() {
     local dir="$1"
@@ -123,27 +136,38 @@ update_dotfiles_repo() {
     fi
 }
 
-if [ ! -d "$HOME/.dotfiles/.git" ]; then
-    log "cloning dotfiles"
-    as_user env GIT_TERMINAL_PROMPT=0 git clone https://github.com/paced/dotfiles.git "$HOME/.dotfiles" \
-        >>"$state_dir/dotfiles.log" 2>&1 || warn "failed to clone dotfiles"
-else
-    update_dotfiles_repo "$HOME/.dotfiles"
-fi
+if [ "$baked" -eq 0 ]; then
+    # Feed the mounted .dotconfig.yaml to the base dotfiles and run its standard link step.
 
-for repo in "$HOME"/dotfiles-repos/*; do
-    [ -d "$repo" ] || continue
-    update_dotfiles_repo "$repo"
-done
+    if [ -s "$HOME/.dotconfig.yaml" ]; then
+        cp --no-preserve=mode "$HOME/.dotconfig.yaml" "$HOME/.dotfiles/.dotconfig.yaml"
+        chown "$puid:$pgid" "$HOME/.dotfiles/.dotconfig.yaml"
+    elif [ -s "$HOME/.dotfiles/.dotconfig.yaml" ]; then
+        chown "$puid:$pgid" "$HOME/.dotfiles/.dotconfig.yaml" 2>/dev/null || true
+    fi
 
-if [ -x "$HOME/.dotfiles/meta/scripts/link.sh" ]; then
-    log "linking dotfiles"
-    if ! as_user env \
-        GIT_TERMINAL_PROMPT=0 \
-        GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new" \
-        timeout 120 "$HOME/.dotfiles/meta/scripts/link.sh" \
-        >>"$state_dir/dotfiles.log" 2>&1; then
-        warn "dotfiles link failed; see $state_dir/dotfiles.log"
+    if [ ! -d "$HOME/.dotfiles/.git" ]; then
+        log "cloning dotfiles"
+        as_user env GIT_TERMINAL_PROMPT=0 git clone https://github.com/paced/dotfiles.git "$HOME/.dotfiles" \
+            >>"$state_dir/dotfiles.log" 2>&1 || warn "failed to clone dotfiles"
+    else
+        update_dotfiles_repo "$HOME/.dotfiles"
+    fi
+
+    for repo in "$HOME"/dotfiles-repos/*; do
+        [ -d "$repo" ] || continue
+        update_dotfiles_repo "$repo"
+    done
+
+    if [ -x "$HOME/.dotfiles/meta/scripts/link.sh" ]; then
+        log "linking dotfiles"
+        if ! as_user env \
+            GIT_TERMINAL_PROMPT=0 \
+            GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5 -o StrictHostKeyChecking=accept-new" \
+            timeout 120 "$HOME/.dotfiles/meta/scripts/link.sh" \
+            >>"$state_dir/dotfiles.log" 2>&1; then
+            warn "dotfiles link failed; see $state_dir/dotfiles.log"
+        fi
     fi
 fi
 
@@ -168,20 +192,22 @@ EOF
     chown "$puid:$pgid" "$HOME/.config/shell/env.local.sh"
 fi
 
-if [ -x /usr/local/bin/codar-install-software ]; then
+if [ "$baked" -eq 0 ] && [ -x /usr/local/bin/codar-install-software ]; then
     log "installing software"
     if ! /usr/local/bin/codar-install-software; then
         warn "dependency installation failed; continuing"
     fi
 fi
 
-chown -R "$puid:$pgid" \
-    "$HOME/.proto" \
-    "$HOME/.go" \
-    "$HOME/.bin" \
-    2>/dev/null || true
-chown_recursive "$HOME/.local"
-chown_recursive "$HOME/.cache"
+if [ "$baked_matches" -eq 0 ]; then
+    chown -R "$puid:$pgid" \
+        "$HOME/.proto" \
+        "$HOME/.go" \
+        "$HOME/.bin" \
+        2>/dev/null || true
+    chown_recursive "$HOME/.local"
+    chown_recursive "$HOME/.cache"
+fi
 chown "$puid:$pgid" "$HOME" "$HOME/deployments" "$HOME/.config" "$HOME/.config/caddy" \
     "$HOME/.config/shell" "$HOME/.config/shell/env.local.sh" "$state_dir" 2>/dev/null || true
 

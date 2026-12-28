@@ -28,7 +28,8 @@ description: "You are running inside the codar sandbox container if this skill i
   - `~/.config/caddy` and `~/.local/share/caddy`
   - anything the user has explicitly mounted
 
-  Everything else is ephemeral. Toolchains are reinstalled at startup.
+  Everything else is ephemeral. Profile images bake toolchains and dotfiles into the image; the
+  generic runtime image installs them at startup.
 
 ## Deployments
 

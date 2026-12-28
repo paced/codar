@@ -7,8 +7,8 @@ Personal OpenCode image for sandboxed project-mounted web-based instances
 Copy the `docker-compose.yml`, edit it, and deploy it. I recommend `/srv/codar`, and copying the
 block for every instance of it you need.
 
-OpenCode configuration, agents, and skills are installed by the dotfiles linking step inside the
-container, driven by the mounted `.dotconfig.yaml`. Public repositories can be listed there
+The generic image installs OpenCode configuration, agents, and skills at startup by linking the
+dotfiles described by the mounted `.dotconfig.yaml`. Public repositories can be listed there
 directly. Private repositories should be cloned on the host where credentials are available and
 mounted read-only into the container, then referenced by absolute path in `.dotconfig.yaml`:
 
@@ -21,6 +21,29 @@ repos:
 For example, mount the host-cloned repositories with
 `- /path/to/dotfiles-repos:/home/codar/dotfiles-repos:ro`. Absolute directory paths are linked
 directly and never cloned or fetched, so no SSH keys or Git credentials are needed inside codar.
+
+### Profile images
+
+For a profile that should start with everything already in place, build the `profile-config` target.
+Profile images bake the dotfiles, linked configuration, and software lists into the image and can
+be built without Git credentials by passing host-cloned repositories as build contexts.
+
+```sh
+docker buildx build --load \
+    --target profile-config \
+    --build-arg PROFILE=example \
+    --build-arg PROFILE_REVISION=local \
+    --build-context profile-tools-input=/path/to/tools-context \
+    --build-context profile-config-input=/path/to/config-context \
+    -t codar-example:local .
+```
+
+The `profile-tools-input` context provides `.dotconfig.yaml` and each referenced repository's
+`.config/shell/software` and `.proto/.prototools` files. The `profile-config-input` context provides
+`.dotconfig.yaml` and a `repos/<name>` tree for every repository referenced by absolute path.
+Repositories are copied into `/home/codar/dotfiles-repos/<name>` during the build, so linked paths
+point at immutable image files. The entrypoint detects the baked marker and skips cloning, linking,
+and software installation.
 
 ## Why do you even need this?
 
