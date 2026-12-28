@@ -1,6 +1,6 @@
 FROM debian:trixie-slim AS base
 
-ARG OPENCODE_VERSION=2.4.5
+ARG OPENCODE_VERSION=2.6.7
 
 ENV DEBIAN_FRONTEND=noninteractive \
     LANG=en_US.UTF-8 \
@@ -122,13 +122,13 @@ RUN curl -fsSL --retry 5 --retry-all-errors --retry-delay 3 \
     if [ "${attempt}" = 3 ]; then exit 1; fi; \
     sleep 5; \
     done \
-    && install -m755 /home/codar/.opencode/bin/opencode /usr/local/bin/opencode \
-    && rm -rf /home/codar/.opencode /tmp/opencode-install.sh
+    && rm /tmp/opencode-install.sh
 
 # Prezto and the base dotfiles are installed here; the entrypoint links them and clones any bespoke
 # repositories configured by the mounted .dotconfig.yaml for the generic runtime image.
 
-RUN git clone --depth 1 https://github.com/sorin-ionescu/prezto.git /home/codar/.zprezto \
+RUN git clone --depth 1 --recurse-submodules --shallow-submodules \
+    https://github.com/sorin-ionescu/prezto.git /home/codar/.zprezto \
     && git clone https://github.com/paced/dotfiles.git /home/codar/.dotfiles
 
 COPY scripts/install-software.sh /usr/local/bin/codar-install-software
@@ -196,6 +196,12 @@ RUN install -o codar -g codar -m 644 \
     GIT_TERMINAL_PROMPT=0 \
     GIT_SSH_COMMAND="ssh -o BatchMode=yes -o ConnectTimeout=5" \
     /home/codar/.dotfiles/meta/scripts/link.sh \
+    && find /home/codar \
+    \( -path /home/codar/.dotfiles -o -path /home/codar/dotfiles-repos \) -prune \
+    -o \( -name '*.bak' -o -name '*.bak.*' \) -exec rm -f -- {} + \
+    && install -d -o codar -g codar /home/codar/.local/state/dotfiles \
+    && date +%s > /home/codar/.local/state/dotfiles/last-upgrade.Linux \
+    && chown codar:codar /home/codar/.local/state/dotfiles/last-upgrade.Linux \
     && printf 'profile=%s\nrevision=%s\nuid=%s\ngid=%s\n' \
     "$PROFILE" "$PROFILE_REVISION" "$(id -u codar)" "$(id -g codar)" \
     > /usr/local/share/codar/baked
